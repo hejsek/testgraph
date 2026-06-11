@@ -1,11 +1,9 @@
 package com.example.routing.service;
 
 import com.example.routing.client.CountryClient;
-import com.example.routing.dto.CountryDto;
 import jakarta.annotation.PostConstruct;
 import org.springframework.stereotype.Service;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -13,24 +11,20 @@ import java.util.Map;
 public class CountryGraphService {
 
     private final CountryClient countryClient;
+    private final CountryGraphBuilder countryGraphBuilder;
     private Map<String, List<String>> graph = Map.of();
 
-    public CountryGraphService(CountryClient countryClient) {
+    public CountryGraphService(
+            CountryClient countryClient,
+            CountryGraphBuilder countryGraphBuilder
+    ) {
         this.countryClient = countryClient;
+        this.countryGraphBuilder = countryGraphBuilder;
     }
 
     @PostConstruct
     private void initialize() {
-        Map<String, List<String>> loadedGraph = new HashMap<>();
-
-        for (CountryDto country : countryClient.loadCountries()) {
-            List<String> borders = country.borders() == null
-                    ? List.of()
-                    : List.copyOf(country.borders());
-            loadedGraph.put(country.cca3(), borders);
-        }
-
-        graph = Map.copyOf(loadedGraph);
+        graph = countryGraphBuilder.build(countryClient.loadCountries());
     }
 
     public Map<String, List<String>> getGraph() {

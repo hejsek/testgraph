@@ -11,8 +11,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({
             InvalidCountryException.class,
-            RouteNotFoundException.class,
-            UnsupportedOperationException.class
+            RouteNotFoundException.class
     })
     public ResponseEntity<ErrorResponse> handleBadRequest(RuntimeException exception) {
         return ResponseEntity

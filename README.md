@@ -3,8 +3,8 @@
 A small Java 21 and Spring Boot backend application for finding a land route
 between countries identified by their three-letter `cca3` codes.
 
-The application currently loads and validates the country graph, but the route
-calculation algorithm is intentionally not implemented.
+The application loads the country graph once at startup and uses breadth-first
+search (BFS) to return a shortest land route.
 
 ## Requirements
 
@@ -42,8 +42,36 @@ The URL is configured with the `countries.url` property in
 mvn spring-boot:run -Dspring-boot.run.arguments="--countries.url=https://example.com/countries.json"
 ```
 
+Country source connection and response timeouts are configured with:
+
+```properties
+countries.connect-timeout=3s
+countries.read-timeout=10s
+```
+
 The application fails during startup if the country data cannot be downloaded
-or deserialized.
+or deserialized, if the source returns no countries, or if the dataset contains:
+
+- null country records
+- missing, blank, lowercase, or otherwise malformed `cca3` codes
+- duplicate country codes
+- malformed border codes
+- self-referencing borders
+- border references to countries that are not present in the dataset
+
+Repeated border codes for the same country are normalized to one graph edge.
+
+## NOTES
+
+1. The routing graph is undirected. A land crossing is included only when both
+countries list each other in their downloaded `borders` data. Asymmetric source
+entries are ignored and logged during startup. For example, Sri Lanka (`LKA`)
+lists India (`IND`) while India does not list Sri Lanka, so that pair does not
+become a routing edge.
+ 
+2. Country data is validated before the immutable graph is published. Invalid
+data prevents application startup so routing requests cannot use an incomplete
+or silently overwritten graph.
 
 ## API
 
@@ -59,7 +87,7 @@ Example request:
 curl http://localhost:8080/routing/CZE/ITA
 ```
 
-Intended response after route calculation is implemented:
+Example response:
 
 ```json
 {
@@ -88,27 +116,13 @@ Invalid countries return HTTP 400:
 }
 ```
 
-Valid, different countries currently also return HTTP 400:
+Countries with no connecting land route return HTTP 400:
 
 ```json
 {
-  "message": "Route calculation is not implemented yet"
+  "message": "No land route found between CZE and ISL"
 }
 ```
-
-## Current Limitation
-
-Graph traversal is deliberately left as a TODO in `RoutingService`:
-
-```java
-private List<String> calculateRoute(String origin, String destination) {
-    // TODO: Implement BFS route calculation later.
-    throw new UnsupportedOperationException("Route calculation is not implemented yet");
-}
-```
-
-The future implementation can add BFS inside this method without changing the
-controller or public service API.
 
 ## Design Decisions
 
@@ -128,58 +142,21 @@ controller or public service API.
   cannot be forgotten after construction, and can be supplied directly in
   unit tests. Field injection hides dependencies and makes isolated testing
   harder.
-- **`RestClient`:** Country loading is a single blocking operation during
-  startup, so Spring's synchronous client matches the execution model.
-  `WebClient` would introduce reactive types without a reactive workflow, while
-  `RestTemplate` is the older API. The configured GitHub source labels its JSON
-  as `text/plain`, so the client reads text first and then uses Jackson
-  explicitly instead of relying on content-type-based converter selection.
 - **Configurable URL:** Keeping the URL outside Java code allows environment
   overrides and tests without recompilation.
-- **`@PostConstruct`:** The constructor only stores required dependencies.
-  Loading remote data in a lifecycle method clearly separates construction
-  from initialization and runs after Spring has injected the bean. A constructor
-  that performs network I/O is harder to instantiate in tests and can expose a
-  partially constructed object in stack traces. `ApplicationRunner` would also
-  run after startup setup, but it is application-level machinery for a concern
-  owned by one service.
 - **Load once at startup:** Route requests read a local map instead of
   downloading the full dataset on every request. This gives predictable request
   latency. A refresh mechanism is unnecessary for this assignment.
 - **Immutable graph:** `Map.copyOf` and `List.copyOf` prevent accidental shared
   mutation. A mutable concurrent structure would only be justified if runtime
   refreshes were required.
+- **Reciprocal borders:** Physical land crossings are modeled as undirected
+  edges, but only when both countries report the relationship. This avoids
+  inventing a crossing from a single questionable source entry.
 - **`Locale.ROOT`:** Country codes are machine identifiers. Locale-independent
   uppercasing avoids language-specific casing behavior.
-- **Validate before same-country handling:** `XXX/XXX` must not become a valid
-  route merely because both path values are equal.
 - **Thin controller:** HTTP mapping stays in the controller while validation and
   routing rules stay in the service. This keeps business behavior reusable and
   independently testable.
 - **Global exception handler:** Centralized translation produces one stable
   error shape and avoids repeated controller `try/catch` blocks.
-- **HTTP 400 for unfinished traversal:** HTTP 501 could be semantically
-  defensible, but HTTP 400 is used because it is an explicit assignment
-  requirement.
-- **No retries, persistence, or cache refresh:** These features do not support
-  the requested test scope and would add failure modes without improving the
-  hiring exercise.
-
-## Spring Boot 3 and 4
-
-Spring Boot 3 uses Spring Framework 6 and earlier Jakarta EE levels. Spring Boot
-4 uses Spring Framework 7, Jakarta EE 11, and Servlet 6.1. Boot 4 defaults to
-Jackson 3, improves null-safety metadata with JSpecify, and splits the Boot
-codebase into more focused modules.
-
-Both generations support Java 21. Boot 3.5 remains a practical option when
-third-party compatibility is the priority. Boot 4 is appropriate here because
-the application is new, small, and has no legacy integrations. A real migration
-from Boot 3 should first remove deprecated API usage and verify every dependency
-against Boot 4.
-
-Official references:
-
-- [Spring Boot system requirements](https://docs.spring.io/spring-boot/system-requirements.html)
-- [Spring Boot 4 migration guide](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide)
-- [Jackson 3 support in Spring](https://spring.io/blog/2025/10/07/introducing-jackson-3-support-in-spring)

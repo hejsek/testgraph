@@ -2,10 +2,18 @@ package com.example.routing.service;
 
 import com.example.routing.dto.RouteResponse;
 import com.example.routing.exception.InvalidCountryException;
+import com.example.routing.exception.RouteNotFoundException;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Queue;
+import java.util.Set;
 
 @Service
 public class RoutingService {
@@ -37,7 +45,42 @@ public class RoutingService {
     }
 
     private List<String> calculateRoute(String origin, String destination) {
-        // TODO: Implement BFS route calculation later.
-        throw new UnsupportedOperationException("Route calculation is not implemented yet");
+        Queue<String> countriesToVisit = new ArrayDeque<>();
+        Set<String> visitedCountries = new HashSet<>();
+        Map<String, String> previousCountry = new HashMap<>();
+        Map<String, List<String>> graph = countryGraphService.getGraph();
+
+        countriesToVisit.add(origin);
+        visitedCountries.add(origin);
+
+        while (!countriesToVisit.isEmpty()) {
+            String currentCountry = countriesToVisit.remove();
+
+            for (String neighbor : graph.getOrDefault(currentCountry, List.of())) {
+                if (!visitedCountries.add(neighbor)) {
+                    continue;
+                }
+
+                previousCountry.put(neighbor, currentCountry);
+
+                if (neighbor.equals(destination)) {
+                    LinkedList<String> route = new LinkedList<>();
+                    String routeCountry = destination;
+
+                    while (routeCountry != null) {
+                        route.addFirst(routeCountry);
+                        routeCountry = previousCountry.get(routeCountry);
+                    }
+
+                    return route;
+                }
+
+                countriesToVisit.add(neighbor);
+            }
+        }
+
+        throw new RouteNotFoundException(
+                "No land route found between " + origin + " and " + destination
+        );
     }
 }

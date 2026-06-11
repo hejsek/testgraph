@@ -2,6 +2,7 @@ package com.example.routing;
 
 import com.example.routing.client.CountryClient;
 import com.example.routing.dto.CountryDto;
+import com.example.routing.service.CountryGraphBuilder;
 import com.example.routing.service.CountryGraphService;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -24,15 +25,22 @@ class CountryGraphServiceTest {
         when(countryClient.loadCountries()).thenReturn(List.of(
                 new CountryDto("CZE", List.of("AUT", "DEU")),
                 new CountryDto("AUT", List.of("CZE", "ITA")),
+                new CountryDto("DEU", List.of("CZE")),
+                new CountryDto("ITA", List.of("AUT")),
                 new CountryDto("ISL", null)
         ));
-        CountryGraphService service = new CountryGraphService(countryClient);
+        CountryGraphService service = new CountryGraphService(
+                countryClient,
+                new CountryGraphBuilder()
+        );
 
         ReflectionTestUtils.invokeMethod(service, "initialize");
 
         assertThat(service.getGraph()).containsExactlyInAnyOrderEntriesOf(Map.of(
                 "CZE", List.of("AUT", "DEU"),
                 "AUT", List.of("CZE", "ITA"),
+                "DEU", List.of("CZE"),
+                "ITA", List.of("AUT"),
                 "ISL", List.of()
         ));
         assertThat(service.exists("CZE")).isTrue();
